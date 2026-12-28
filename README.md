@@ -2,9 +2,9 @@
 
 ![Extrato de dois caixas que leram o saldo 1000 e depositaram 10 cada um. O saldo esperado era 1020 e o saldo final ficou em 1010.](docs/imagens/capa.png)
 
-Simulador em Python que provoca uma condição de corrida entre threads e a corrige com um semáforo. Vários caixas eletrônicos operam a mesma conta ao mesmo tempo. Sem proteção, a escrita de um caixa apaga a de outro e o saldo final fica errado. Com um `Semaphore(1)`, o saldo final sai correto.
+**Trabalho de disciplina:** trabalho individual de Sistemas Operacionais, Unipampa. Feito por Amanda Dias.
 
-Trabalho individual da disciplina de Sistemas Operacionais da Unipampa.
+Simulador em Python que provoca uma condição de corrida entre threads e a corrige com um semáforo. Vários caixas eletrônicos operam a mesma conta ao mesmo tempo. Sem proteção, a escrita de um caixa apaga a de outro e o saldo final fica errado. Com um `Semaphore(1)`, o saldo final sai correto.
 
 ## O que o projeto faz
 
