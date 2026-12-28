@@ -12,7 +12,7 @@ import sys
 from threading import Semaphore
 
 from caixa import gerar_operacoes
-from experimento import MODOS, resumir, rodar_uma_vez
+from experimento import MODOS, resumir, executar_simulacao_bancaria
 from log import Extrato
 
 # (nome, caixas, operacoes, delay, repeticoes, verbose)
@@ -54,10 +54,10 @@ def executar_cenario(nome, caixas, operacoes, delay, repeticoes, verbose):
 
 def _rodar(ops, semaforo, delay, verbose):
     if not verbose:
-        return rodar_uma_vez(INICIAL, ops, semaforo, delay)
+        return executar_simulacao_bancaria(INICIAL, ops, semaforo, delay)
     extrato = Extrato()
     with open(os.devnull, "w") as nulo, contextlib.redirect_stdout(nulo):
-        return rodar_uma_vez(INICIAL, ops, semaforo, delay, extrato.registrar)
+        return executar_simulacao_bancaria(INICIAL, ops, semaforo, delay, extrato.registrar)
 
 
 def imprimir_resumo(linhas):
