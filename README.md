@@ -1,64 +1,115 @@
 # Conta bancária com múltiplos caixas
 
-Vários caixas eletrônicos (threads) operam a mesma conta (variável compartilhada). Cada operação lê o saldo, espera um instante e escreve o novo valor. Sem exclusão mútua, uma escrita apaga a outra. Com um `Semaphore(1)` ao redor da operação, o saldo final fica correto.
+![Extrato de dois caixas que leram o saldo 1000 e depositaram 10 cada um. O saldo esperado era 1020 e o saldo final ficou em 1010.](docs/imagens/capa.png)
 
-## Arquivos
+Simulador em Python que provoca uma condição de corrida entre threads e a corrige com um semáforo. Vários caixas eletrônicos operam a mesma conta ao mesmo tempo. Sem proteção, a escrita de um caixa apaga a de outro e o saldo final fica errado. Com um `Semaphore(1)`, o saldo final sai correto.
 
-- `conta.py` — classe `Conta` com `depositar` e `sacar`. Recebe um semáforo opcional; `None` desliga a proteção.  
-- `caixa.py` — função alvo das threads e gerador de operações com semente fixa.  
-- `experimento.py` — roda os dois modos, repete R vezes, mede erro e tempo.  
-- `log.py` — impressão colorida e thread-safe usada pelo modo `--verbose`.  
-- `bateria.py` — roda os seis cenários do relatório e grava um único CSV em `../resultados/resultados.csv`. Análise em `../resultados/RESULTADOS.md`.
+Trabalho individual da disciplina de Sistemas Operacionais da Unipampa.
+
+## O que o projeto faz
+
+- Compara os dois modos, com e sem semáforo, usando as mesmas operações.
+- Mede quantas execuções erram o saldo, o tamanho do erro e o tempo gasto.
+- Imprime um extrato colorido de cada leitura e escrita, com uma auditoria que aponta qual escrita foi apagada e por quem.
+- Roda seis cenários em sequência e grava as 130 execuções em um arquivo CSV.
 
 ## Como rodar
 
-Para medir tempo com a região crítica visível:
+O programa usa apenas a biblioteca padrão do Python, então não há nada para instalar. Ele foi testado nas versões 3.14.4 e 3.14.6.
 
-```shell
-python3 experimento.py --delay 0.001 --repeticoes 3 --csv resultados.csv
+```bash
+git clone https://github.com/amandadiasdev/simulador-bancario-threads.git
+cd simulador-bancario-threads
+python3 experimento.py
 ```
 
-## Modo verboso (somente para entender a corrida)
+Para acompanhar cada leitura e escrita em uma simulação pequena:
 
-```shell
+```bash
 python3 experimento.py --caixas 3 --operacoes 3 --repeticoes 1 --delay 0.001 --verbose
 ```
 
-Cada caixa recebe uma cor. O extrato mostra, numerado e na ordem real em que a memória foi tocada, cada `leu` (cinza) e cada `escreveu` (cor do caixa). A conta não sabe se algo deu errado: ela só lê e escreve.
+Para repetir os seis cenários do relatório:
 
-Quem descobre o problema é a **auditoria**, que roda depois, lendo o extrato como um auditor lê o caderno no fim do dia. A regra é simples: se entre a leitura de um caixa e a sua escrita houve uma escrita de outro caixa, a escrita do outro foi apagada. Cada conflito vira um bloco com a leitura de origem (cinza), as escritas apagadas (amarelo) e a escrita que apagou (vermelho), mais o valor que teria sido escrito se o caixa tivesse relido o saldo. Com semáforo a auditoria não encontra nada. Use `--delay 0.001` no modo verboso: com poucas operações e `delay=0` as threads costumam terminar uma antes de a outra começar, e a corrida não aparece.
+```bash
+python3 bateria.py --saida resultados/bateria.csv
+```
 
-Como a ordem é garantida: o registro e o acesso à memória acontecem dentro da mesma trava do extrato, então a linha impressa corresponde ao instante real da leitura ou da escrita. Essa trava não envolve o `sleep`, portanto a corrida continua existindo; ela só impede que a impressão minta sobre a ordem. Sem `--verbose` nenhuma trava extra é usada, e as medidas de tempo da tabela não são afetadas.
+| Opção de `experimento.py` | Padrão | Significado                                     |
+| :------------------------ | -----: | :---------------------------------------------- |
+| `--caixas`                |      5 | Número de threads                               |
+| `--operacoes`             |    200 | Operações por caixa                             |
+| `--delay`                 |      0 | Espera, em segundos, entre ler e escrever       |
+| `--repeticoes`            |     10 | Execuções de cada modo                          |
+| `--inicial`               |   1000 | Saldo inicial                                   |
+| `--csv`                   |        | Arquivo que recebe as execuções                 |
+| `--verbose`               |        | Mostra o extrato e a auditoria de cada execução |
 
-## Por que o `sleep` entre ler e escrever
+## Como o erro acontece
 
-O GIL do Python protege cada instrução do interpretador, mas "ler, calcular, escrever" são três instruções. O `time.sleep(delay)` no meio libera o GIL e força a troca de thread exatamente onde a preempção faria estrago em C ou entre processos. Com `delay=0` a corrida já aparece de forma confiável.
+Cada operação tem três passos, que são ler o saldo, calcular o novo valor e escrever o resultado. Se dois caixas leem 1000 antes que qualquer um escreva, ambos gravam 1010 e um dos depósitos se perde.
 
-## Resultados obtidos (Python 3.14.6)
+O semáforo deixa um caixa por vez executar os três passos:
 
-`caixas=5 operacoes=200 repeticoes=10 delay=0`, saldo esperado 720:
+```mermaid
+sequenceDiagram
+    participant A as Caixa 0
+    participant S as Semáforo
+    participant C as Conta
+    participant B as Caixa 1
+    A->>S: pede passagem
+    S-->>A: liberado
+    B->>S: pede passagem
+    Note over B,S: Caixa 1 espera
+    A->>C: lê 1000
+    A->>C: escreve 1010
+    A->>S: devolve
+    S-->>B: liberado
+    B->>C: lê 1010
+    B->>C: escreve 1020
+    B->>S: devolve
+```
 
-| modo | errados | erro médio | tempo médio (s) |
-| :---- | :---- | :---- | :---- |
-| sem\_semaforo | 10/10 | \-280.0 | 0.0028 |
-| com\_semaforo | 0/10 | 0.0 | 0.0033 |
+O interpretador do Python tem uma trava interna, a GIL (Global Interpreter Lock), que deixa uma thread executar por vez e raramente troca de thread entre a leitura e a escrita. O `time.sleep(delay)` de `conta.py` libera essa trava entre os dois passos e torna o erro fácil de observar, até com espera zero.
 
-`delay=0.001 repeticoes=3`:
+## Resultados
 
-| modo | errados | erro médio | tempo médio (s) |
-| :---- | :---- | :---- | :---- |
-| sem\_semaforo | 3/3 | \-286.7 | 0.26 |
-| com\_semaforo | 0/3 | 0.0 | 1.41 |
+![Execuções com saldo errado em seis cenários. Sem semáforo, 54 das 55 execuções com mais de um caixa erraram. Com semáforo, nenhuma das 65 errou.](docs/imagens/resultados.png)
 
-Com semáforo o tempo cresce cerca de 5x porque as 5 threads passam a executar a região crítica uma por vez (5 × 200 × 1 ms ≈ 1 s de espera serializada, mais a sobrecarga do `sleep`). Sem semáforo as esperas se sobrepõem (200 × 1 ms ≈ 0,2 s), mas o saldo sai errado em todas as execuções.
+Sem semáforo, 54 das 55 execuções com mais de um caixa terminaram com saldo errado. Com semáforo, as 65 execuções acertaram. O cenário F tem um único caixa e não errou em nenhum modo, o que liga o erro ao acesso simultâneo.
 
-## Com semáforo pode ficar mais rápido?
+A proteção custa tempo, porque os caixas passam a esperar na fila:
 
-Sem `--verbose` e com `delay > 0`, não: a região crítica é serializada e o tempo cresce com o número de caixas (medido: 0,26 s contra 1,29 s com `delay=0.001`). Com `delay=0` os tempos ficam próximos (0,0027 s contra 0,0032 s).
+| Cenário                     | Sem semáforo (s) | Com semáforo (s) |
+| :-------------------------- | ---------------: | ---------------: |
+| A: 5 caixas, sem espera     |           0,0025 |           0,0032 |
+| B: 5 caixas, espera de 1 ms |            0,264 |            1,306 |
+| C: 2 caixas, espera de 1 ms |            0,128 |            0,254 |
+| D: 20 caixas, sem espera    |            0,135 |            0,248 |
+| E: 5 caixas, modo verboso   |           0,0140 |           0,0099 |
+| F: 1 caixa, controle        |           0,0006 |           0,0011 |
 
-Com `--verbose` e `delay=0`, sim, e isso não é erro. Medido: 0,017 s sem semáforo contra 0,011 s com semáforo. Dois motivos:
+No cenário E, o modo com semáforo foi mais rápido. A impressão do extrato tem uma trava própria e, sem semáforo, as cinco threads disputam essa trava a cada evento. Por isso, meça o tempo sem `--verbose`.
 
-1. No modo verboso, cada leitura e escrita passa pela trava do extrato e por um `print`. Sem semáforo, cinco threads disputam essa trava o tempo todo e o sistema fica trocando de thread a cada evento. Com semáforo só uma thread está ativa, então a trava do extrato nunca é disputada.  
-2. O `time.sleep(0)` cede a vez a quem estiver pronto. Sem semáforo há sempre outra thread pronta, e cada ceder vira uma troca de contexto. Com semáforo as outras estão bloqueadas esperando a permissão, então o `sleep(0)` volta na hora.
+Os números são médias do [relatório](docs/relatorio-threads-semaforos.pdf), medidas com Python 3.14.6 no Ubuntu 26.04. Os tempos mudam de um computador para outro.
 
-Ou seja: o custo do semáforo é esperar na fila enquanto alguém usa a região crítica. Quando a região crítica é quase instantânea, esse custo é menor do que o custo da bagunça de cinco threads se atropelando. Assim que a região crítica demora (`delay > 0`), a fila passa a dominar e o semáforo fica mais lento. Para medir o custo do semáforo, use a tabela sem `--verbose`.  
+## Estrutura
+
+| Arquivo          | Função                                                |
+| :--------------- | :---------------------------------------------------- |
+| `conta.py`       | Conta com saldo compartilhado e semáforo opcional     |
+| `caixa.py`       | Trabalho de cada thread e sorteio das operações       |
+| `experimento.py` | Comparação dos dois modos e tabela de resultados      |
+| `log.py`         | Extrato colorido e auditoria do modo `--verbose`      |
+| `bateria.py`     | Seis cenários do relatório em um único CSV            |
+| `resultados.csv` | Exemplo de saída com espera de 1 ms e três repetições |
+
+## Material de apoio
+
+- [Relatório em PDF](docs/relatorio-threads-semaforos.pdf), com método, cenários e discussão.
+- [Slides da apresentação](docs/slides-threads-semaforos.pdf).
+- [Página interativa sobre threads](docs/threads-interativo.html), que abre no navegador depois de baixar o repositório.
+
+## Licença
+
+Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
